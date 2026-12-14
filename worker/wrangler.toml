@@ -5,7 +5,7 @@ workers_dev = true
 
 # Non-secret tunables. B2 credentials are Worker secrets (set by scripts/deploy.sh).
 [vars]
-MAX_OBJECT_BYTES = "20971520"
+MAX_OBJECT_BYTES = "209715200"
 PRESIGN_TTL_SECONDS = "900"
 RATE_LIMIT_PER_MINUTE = "240"
 REGISTER_LIMIT_PER_HOUR = "10"
@@ -15,3 +15,8 @@ REGISTER_LIMIT_PER_HOUR = "10"
 [[kv_namespaces]]
 binding = "KV"
 id = "REPLACED_BY_DEPLOY_SH"
+
+# Home-screen pictures for the app. scripts/deploy.sh fills worker/public/ui from the
+# git-ignored ./image folder; these static files are served without authentication.
+[assets]
+directory = "./public"

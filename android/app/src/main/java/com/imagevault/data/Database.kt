@@ -91,6 +91,9 @@ interface ImageDao {
     @Query("UPDATE images SET status = 'PENDING', attempts = 0, lastError = NULL WHERE status = 'FAILED'")
     suspend fun resetFailed()
 
+    @Query("UPDATE images SET status = 'PENDING', attempts = 0, lastError = NULL WHERE status = 'SKIPPED' AND lastError != 'file unavailable'")
+    suspend fun resetPolicySkipped()
+
     @Query(
         "SELECT COUNT(*) AS total, " +
             "COALESCE(SUM(CASE WHEN status IN ('UPLOADED','DUPLICATE') THEN 1 ELSE 0 END), 0) AS uploaded, " +

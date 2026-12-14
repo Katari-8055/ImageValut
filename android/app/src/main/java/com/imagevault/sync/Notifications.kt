@@ -39,7 +39,7 @@ object Notifications {
         )
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
-            .setContentTitle("ImageVault")
+            .setContentTitle("Mustiraja")
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)

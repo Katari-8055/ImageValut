@@ -24,6 +24,13 @@ class Prefs(context: Context) {
             sp.edit().putBoolean("unmeteredOnly", value).apply()
         }
 
+    /** One-time migration: images skipped under the old rules (screenshots, small files) get backed up now. */
+    var skippedReset: Boolean
+        get() = sp.getBoolean("skippedReset", false)
+        set(value) {
+            sp.edit().putBoolean("skippedReset", value).apply()
+        }
+
     /** Device token issued by the Worker. */
     var token: String?
         get() = sp.getString("token", null)

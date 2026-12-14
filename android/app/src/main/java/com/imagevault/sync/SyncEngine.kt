@@ -8,7 +8,7 @@ import com.imagevault.compress.CompressResult
 import com.imagevault.compress.CompressionException
 import com.imagevault.compress.ImageCompressor
 import com.imagevault.compress.MediaGoneException
-import com.imagevault.compress.OutputFormat
+import com.imagevault.compress.CompressionLogic
 import com.imagevault.data.ImageDao
 import com.imagevault.data.ImageEntity
 import com.imagevault.data.Prefs
@@ -148,8 +148,22 @@ class SyncEngine(
             }
             when (result) {
                 is CompressResult.Skipped -> {
-                    dao.update(entity.copy(status = Status.SKIPPED, lastError = result.reason))
-                    return
+                    // Nothing is left out: when compression is not possible or not smaller, the original is uploaded.
+                    val originalExt = CompressionLogic.originalExt(entity.mimeType)
+                    val copy = File(workDir, "${entity.id}.$originalExt")
+                    local {
+                        val input = context.contentResolver.openInputStream(uri)
+                            ?: throw FileNotFoundException("cannot open ${entity.uri}")
+                        input.use { source -> copy.outputStream().use { sink -> source.copyTo(sink, 64 * 1024) } }
+                    }
+                    entity = entity.copy(
+                        status = Status.COMPRESSED,
+                        ext = originalExt,
+                        compressedSize = 0,
+                        lastError = "original kept: ${result.reason}",
+                    )
+                    dao.update(entity)
+                    file = copy
                 }
                 is CompressResult.Done -> {
                     entity = entity.copy(
@@ -167,7 +181,7 @@ class SyncEngine(
         // 4. Presign, upload, confirm
         val ext = entity.ext ?: return
         val upload = file ?: return
-        val mime = OutputFormat.fromExt(ext).mime
+        val mime = CompressionLogic.mimeForExt(ext)
         currentCoroutineContext().ensureActive()
         val presign = api.presign(token, sha, ext, upload.length(), mime)
         if (!presign.exists) {

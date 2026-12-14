@@ -65,6 +65,10 @@ if [ -z "$KV_ID" ]; then
 fi
 echo "    KV namespace id: $KV_ID"
 
+# Home-screen pictures: image/ (git-ignored) -> worker/public/ui, served by the Worker as static assets
+rm -rf public
+node "$ROOT/scripts/prepare-ui.mjs" "$ROOT/image" "$ROOT/worker/public/ui"
+
 # git-ignored copy of wrangler.toml carrying the real namespace id
 sed "s/REPLACED_BY_DEPLOY_SH/$KV_ID/" wrangler.toml > wrangler.deploy.toml
 

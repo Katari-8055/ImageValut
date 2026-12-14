@@ -37,6 +37,10 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
         val dao = AppDatabase.get(context).imageDao()
         return try {
+            if (!prefs.skippedReset) {
+                dao.resetPolicySkipped()
+                prefs.skippedReset = true
+            }
             MediaScanner.scan(context, dao)
             val engine = SyncEngine(context, dao, prefs, ApiClient(BuildConfig.WORKER_URL)) { remaining ->
                 try {

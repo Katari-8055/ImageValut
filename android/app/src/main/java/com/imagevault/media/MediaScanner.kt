@@ -59,7 +59,7 @@ object MediaScanner {
                 val taken = cursor.getLong(takenCol).takeIf { it > 0 } ?: (cursor.getLong(addedCol) * 1000L)
                 val path = cursor.getString(pathCol)
 
-                val skip = CompressionLogic.skipReason(name, path, mime, size)
+                val skip = CompressionLogic.skipReason(mime)
                 batch.add(
                     ImageEntity(
                         mediaId = mediaId,

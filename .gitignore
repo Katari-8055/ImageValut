@@ -10,3 +10,5 @@ android/app/build/
 .idea/
 *.iml
 .DS_Store
+image/
+worker/public/

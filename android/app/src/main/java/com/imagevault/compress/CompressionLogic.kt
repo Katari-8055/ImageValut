@@ -7,7 +7,6 @@ import kotlin.math.roundToInt
 /** Pure (no Android imports) so it can be unit-tested on the JVM. */
 object CompressionConfig {
     const val MAX_LONG_EDGE = 2048
-    const val MIN_FILE_BYTES = 150L * 1024L
     const val MIN_QUALITY = 60
     const val MAX_QUALITY = 85
 }
@@ -48,26 +47,41 @@ class Selection<T>(
 
 object CompressionLogic {
 
-    /** Returns why an image must not be compressed/uploaded, or null when it should be processed. */
-    fun skipReason(
-        displayName: String?,
-        relativePath: String?,
-        mimeType: String?,
-        sizeBytes: Long,
-    ): String? {
-        val mime = mimeType?.lowercase().orEmpty()
-        if (!mime.startsWith("image/")) return "not an image"
-        if (mime == "image/gif" || mime == "image/svg+xml" || mime == "image/x-icon") return "unsupported type"
-        if (sizeBytes < CompressionConfig.MIN_FILE_BYTES) return "under 150 KB"
-        if (isScreenshot(displayName, relativePath)) return "screenshot"
-        return null
-    }
+    /** Everything MediaStore reports as an image is backed up; only non-images are ignored. */
+    fun skipReason(mimeType: String?): String? =
+        if (mimeType?.lowercase()?.startsWith("image/") == true) null else "not an image"
 
-    fun isScreenshot(displayName: String?, relativePath: String?): Boolean {
-        val name = displayName?.lowercase().orEmpty()
-        val path = relativePath?.lowercase().orEmpty()
-        return name.contains("screenshot") || name.startsWith("screen_shot") || path.contains("screenshot")
-    }
+    private val EXT_BY_MIME = mapOf(
+        "image/jpeg" to "jpg",
+        "image/jpg" to "jpg",
+        "image/png" to "png",
+        "image/webp" to "webp",
+        "image/gif" to "gif",
+        "image/heic" to "heic",
+        "image/heif" to "heif",
+        "image/avif" to "avif",
+        "image/bmp" to "bmp",
+        "image/tiff" to "tif",
+        "image/x-adobe-dng" to "dng",
+    )
+
+    private val MIME_BY_EXT = mapOf(
+        "jpg" to "image/jpeg",
+        "png" to "image/png",
+        "webp" to "image/webp",
+        "gif" to "image/gif",
+        "heic" to "image/heic",
+        "heif" to "image/heif",
+        "avif" to "image/avif",
+        "bmp" to "image/bmp",
+        "tif" to "image/tiff",
+        "dng" to "image/x-adobe-dng",
+    )
+
+    /** Extension used when an original is uploaded unchanged. Must be one the Worker accepts. */
+    fun originalExt(mimeType: String?): String = EXT_BY_MIME[mimeType?.lowercase()] ?: "bin"
+
+    fun mimeForExt(ext: String): String = MIME_BY_EXT[ext] ?: "application/octet-stream"
 
     /** Scales so the long edge is at most [maxEdge]; never upscales. */
     fun targetSize(width: Int, height: Int, maxEdge: Int = CompressionConfig.MAX_LONG_EDGE): Pair<Int, Int> {

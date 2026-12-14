@@ -31,8 +31,8 @@ interface ListPage {
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const TOKEN_RE = /^Bearer ([0-9a-f]{32})\.([0-9a-f]{64})$/;
-const KEY_RE = /^[0-9a-f]{32}\/[0-9a-f]{64}\.(webp|jpg)$/;
-const ALLOWED_EXT = new Set(["webp", "jpg"]);
+const KEY_RE = /^[0-9a-f]{32}\/[0-9a-f]{64}\.(webp|jpg|png|gif|heic|heif|avif|bmp|tif|dng|bin)$/;
+const ALLOWED_EXT = new Set(["webp", "jpg", "png", "gif", "heic", "heif", "avif", "bmp", "tif", "dng", "bin"]);
 const DELETE_BATCH = 40; // stays under the Workers free-plan subrequest limit (50)
 
 // ---------------------------------------------------------------- helpers
@@ -214,7 +214,7 @@ async function presign(request: Request, env: Env, deviceId: string): Promise<Re
   const sha = body.sha256;
   const ext = body.ext;
   const size = body.size;
-  const maxBytes = numberOr(env.MAX_OBJECT_BYTES, 20 * 1024 * 1024);
+  const maxBytes = numberOr(env.MAX_OBJECT_BYTES, 200 * 1024 * 1024);
 
   if (typeof sha !== "string" || !SHA256_RE.test(sha)) return json({ error: "invalid_sha256" }, 400);
   if (typeof ext !== "string" || !ALLOWED_EXT.has(ext)) return json({ error: "invalid_ext" }, 400);
@@ -246,7 +246,7 @@ async function complete(request: Request, env: Env, deviceId: string): Promise<R
   const head = await headObject(aws, env, key);
   if (!head.exists) return json({ error: "not_found" }, 404);
 
-  const maxBytes = numberOr(env.MAX_OBJECT_BYTES, 20 * 1024 * 1024);
+  const maxBytes = numberOr(env.MAX_OBJECT_BYTES, 200 * 1024 * 1024);
   if (head.size > maxBytes) {
     await deleteObject(aws, env, key);
     return json({ error: "too_large", maxBytes }, 413);

@@ -1,25 +1,19 @@
 package com.imagevault.ui
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.work.WorkInfo
-import androidx.work.WorkManager
 import com.imagevault.BuildConfig
-import com.imagevault.compress.QualityMetric
 import com.imagevault.data.AppDatabase
 import com.imagevault.data.Prefs
-import com.imagevault.data.Stats
 import com.imagevault.media.Permissions
 import com.imagevault.net.ApiClient
 import com.imagevault.sync.Scheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -31,8 +25,6 @@ data class UiState(
     val hasAccess: Boolean,
     val partialAccess: Boolean,
     val unmeteredOnly: Boolean,
-    val metric: QualityMetric,
-    val threshold: Float,
     val busy: Boolean = false,
     val message: String? = null,
 )
@@ -41,29 +33,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = Prefs(app)
     private val db = AppDatabase.get(app)
     private val dao = db.imageDao()
-    private val workManager = WorkManager.getInstance(app)
-
-    val stats: StateFlow<Stats> = dao.stats()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Stats.EMPTY)
-
-    val working: StateFlow<Boolean> = workManager.getWorkInfosByTagFlow(Scheduler.TAG)
-        .map { infos -> infos.any { it.state == WorkInfo.State.RUNNING } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    private val imageStore = ImageStore(app)
 
     private val _ui = MutableStateFlow(read(null))
     val ui: StateFlow<UiState> = _ui
 
+    private val _images = MutableStateFlow<List<File>>(emptyList())
+    val images: StateFlow<List<File>> = _images
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            _images.value = imageStore.cached()
+            try {
+                imageStore.refresh(BuildConfig.WORKER_URL)
+                _images.value = imageStore.cached()
+            } catch (e: Exception) {
+                Log.w("MainViewModel", "could not refresh pictures: ${e.message}")
+            }
+        }
+    }
+
     private fun read(previous: UiState?): UiState {
         val context = getApplication<Application>()
-        val metric = prefs.metric
         return UiState(
             consented = prefs.consented,
             paused = prefs.paused,
             hasAccess = Permissions.hasMediaAccess(context),
             partialAccess = Permissions.hasPartialAccess(context),
             unmeteredOnly = prefs.unmeteredOnly,
-            metric = metric,
-            threshold = prefs.threshold(metric).toFloat(),
             busy = previous?.busy ?: false,
             message = previous?.message,
         )
@@ -108,16 +105,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             Scheduler.cancelAll(context)
             Scheduler.start(context)
         }
-        _ui.update { read(it) }
-    }
-
-    fun setMetric(metric: QualityMetric) {
-        prefs.metric = metric
-        _ui.update { read(it) }
-    }
-
-    fun setThreshold(value: Float) {
-        prefs.setThreshold(prefs.metric, value.toDouble())
         _ui.update { read(it) }
     }
 

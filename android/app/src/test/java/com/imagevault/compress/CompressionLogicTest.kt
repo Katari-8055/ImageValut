@@ -9,26 +9,35 @@ import org.junit.Test
 
 class CompressionLogicTest {
 
-    private val big = 2L * 1024 * 1024
-
     @Test
-    fun skipsSmallFiles() {
-        assertEquals("under 150 KB", CompressionLogic.skipReason("a.jpg", "DCIM/Camera/", "image/jpeg", 100 * 1024))
-        assertNull(CompressionLogic.skipReason("a.jpg", "DCIM/Camera/", "image/jpeg", 150L * 1024))
+    fun everyImageIsBackedUpIncludingSmallFilesAndScreenshots() {
+        assertNull(CompressionLogic.skipReason("image/jpeg"))
+        assertNull(CompressionLogic.skipReason("image/png"))
+        assertNull(CompressionLogic.skipReason("image/gif"))
+        assertNull(CompressionLogic.skipReason("IMAGE/HEIC"))
     }
 
     @Test
-    fun skipsScreenshots() {
-        assertEquals("screenshot", CompressionLogic.skipReason("Screenshot_2024.png", "DCIM/", "image/png", big))
-        assertEquals("screenshot", CompressionLogic.skipReason("IMG_1.png", "Pictures/Screenshots/", "image/png", big))
-        assertNull(CompressionLogic.skipReason("IMG_1.jpg", "DCIM/Camera/", "image/jpeg", big))
+    fun nonImagesAreIgnored() {
+        assertEquals("not an image", CompressionLogic.skipReason("video/mp4"))
+        assertEquals("not an image", CompressionLogic.skipReason(null))
+        assertEquals("not an image", CompressionLogic.skipReason(""))
     }
 
     @Test
-    fun skipsNonImagesAndUnsupportedTypes() {
-        assertEquals("not an image", CompressionLogic.skipReason("a.mp4", null, "video/mp4", big))
-        assertEquals("not an image", CompressionLogic.skipReason("a", null, null, big))
-        assertEquals("unsupported type", CompressionLogic.skipReason("a.gif", null, "image/gif", big))
+    fun originalExtensionsMatchWhatTheWorkerAccepts() {
+        assertEquals("jpg", CompressionLogic.originalExt("image/jpeg"))
+        assertEquals("png", CompressionLogic.originalExt("image/png"))
+        assertEquals("heic", CompressionLogic.originalExt("image/HEIC"))
+        assertEquals("bin", CompressionLogic.originalExt("image/unknown-thing"))
+        assertEquals("bin", CompressionLogic.originalExt(null))
+    }
+
+    @Test
+    fun mimeForExtRoundTrips() {
+        assertEquals("image/png", CompressionLogic.mimeForExt("png"))
+        assertEquals("image/webp", CompressionLogic.mimeForExt("webp"))
+        assertEquals("application/octet-stream", CompressionLogic.mimeForExt("bin"))
     }
 
     @Test

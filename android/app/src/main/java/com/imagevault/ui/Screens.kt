@@ -1,60 +1,68 @@
 package com.imagevault.ui
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.imagevault.compress.QualityMetric
 import com.imagevault.media.Permissions
-import java.text.DateFormat
-import java.util.Date
-import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.io.File
 
 @Composable
 fun ImageVaultApp(vm: MainViewModel) {
     val ui by vm.ui.collectAsState()
-    if (!ui.consented) SetupScreen(vm, ui) else StatusScreen(vm, ui)
+    if (!ui.consented) SetupScreen(vm) else HomeScreen(vm, ui)
 }
 
-// ------------------------------------------------------------------ screen 1: setup / consent
+// ------------------------------------------------------------------ consent (short)
 
 @Composable
-fun SetupScreen(vm: MainViewModel, ui: UiState) {
+fun SetupScreen(vm: MainViewModel) {
     val context = LocalContext.current
     var denied by remember { mutableStateOf(false) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -71,41 +79,27 @@ fun SetupScreen(vm: MainViewModel, ui: UiState) {
         modifier = Modifier
             .fillMaxSize()
             .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(28.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("ImageVault", style = MaterialTheme.typography.headlineLarge)
+        Text("Mustiraja", style = MaterialTheme.typography.headlineLarge)
         Text(
-            "ImageVault backs up your photos automatically, in the background, with as little storage and data as possible.",
+            "Your photos are scanned, compressed and uploaded to your cloud storage in the background. " +
+                "Originals are never changed.",
+            modifier = Modifier.padding(vertical = 16.dp),
             style = MaterialTheme.typography.bodyLarge,
         )
-
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("What happens when you tap Agree", style = MaterialTheme.typography.titleMedium)
-                Text("1. Scanned: the app reads the list of photos on this device (all photos you allow access to), and again whenever a new photo appears.")
-                Text("2. Compressed: each photo is resized to at most 2048 px on its long edge and re-encoded (WebP, JPEG as fallback) at the lowest quality that still looks the same. Screenshots and files under 150 KB are skipped.")
-                Text("3. Uploaded: the smaller copy is uploaded to the cloud storage behind this app's server (Backblaze B2). Identical photos are uploaded once.")
-                Text("Your original photos are never modified or deleted.")
-            }
-        }
-
-        Text(
-            "You will be asked for permission to read your photos (and, on Android 13+, to show a silent status notification while a backup is running). " +
-                "You can pause the backup or revoke access at any time from the status screen.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-
         if (denied) {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Photo access is needed to back up your photos. Nothing was started.")
-                    OutlinedButton(onClick = { openAppSettings(context) }) { Text("Open app settings") }
-                }
+            Text(
+                "Photo access is needed. Nothing was started.",
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+            OutlinedButton(onClick = { openAppSettings(context) }, modifier = Modifier.padding(bottom = 8.dp)) {
+                Text("Open app settings")
             }
         }
-
         Button(
             onClick = { launcher.launch(Permissions.requestList()) },
             modifier = Modifier.fillMaxWidth(),
@@ -113,138 +107,112 @@ fun SetupScreen(vm: MainViewModel, ui: UiState) {
     }
 }
 
-// ------------------------------------------------------------------ screen 2: status
+// ------------------------------------------------------------------ home: picture slideshow
 
 @Composable
-fun StatusScreen(vm: MainViewModel, ui: UiState) {
+fun HomeScreen(vm: MainViewModel, ui: UiState) {
     val context = LocalContext.current
-    val stats by vm.stats.collectAsState()
-    val working by vm.working.collectAsState()
+    val images by vm.images.collectAsState()
     var showRevoke by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         vm.refresh()
     }
 
-    val percentSaved =
-        if (stats.originalBytes > 0) (1.0 - stats.compressedBytes.toDouble() / stats.originalBytes) * 100.0 else 0.0
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Text("ImageVault", style = MaterialTheme.typography.headlineLarge)
-
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (working && !ui.paused) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        if (images.isEmpty()) {
             Text(
-                when {
-                    ui.paused -> "Paused"
-                    !ui.hasAccess -> "Waiting for photo access"
-                    working -> "Backing up…"
-                    else -> "Idle – watching for new photos"
-                },
-                style = MaterialTheme.typography.titleMedium,
+                "Mustiraja",
+                color = Color.White,
+                style = MaterialTheme.typography.headlineLarge,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        } else {
+            Slideshow(images)
+        }
+
+        Box(Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.4f))
+                    .clickable { menuOpen = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("⋮", color = Color.White, style = MaterialTheme.typography.titleLarge)
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text(if (ui.paused) "Resume backup" else "Pause backup") },
+                    onClick = {
+                        menuOpen = false
+                        if (ui.paused) vm.resume() else vm.pause()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(if (ui.unmeteredOnly) "✓ Wi-Fi only" else "Wi-Fi only") },
+                    onClick = {
+                        menuOpen = false
+                        vm.setUnmeteredOnly(!ui.unmeteredOnly)
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Revoke access") },
+                    onClick = {
+                        menuOpen = false
+                        showRevoke = true
+                    },
+                )
+            }
+        }
+
+        if (ui.paused) {
+            Text(
+                "Backup paused",
+                color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .safeDrawingPadding()
+                    .padding(16.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.4f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
             )
         }
 
-        if (ui.busy) Text("Revoking access…", color = MaterialTheme.colorScheme.primary)
-
-        ui.message?.let { message ->
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(message)
-                    TextButton(onClick = { vm.dismissMessage() }) { Text("Dismiss") }
-                }
-            }
-        }
-
-        if (!ui.hasAccess) {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Photo access was revoked. Backups are stopped until you grant it again.")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { permissionLauncher.launch(Permissions.requestList()) }) { Text("Grant access") }
-                        OutlinedButton(onClick = { openAppSettings(context) }) { Text("App settings") }
+        Column(
+            Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ui.message?.let { message ->
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(message)
+                        TextButton(onClick = { vm.dismissMessage() }) { Text("Dismiss") }
                     }
                 }
             }
-        } else if (ui.partialAccess) {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Only the photos you selected are visible to ImageVault. Allow access to all photos to back up everything.")
-                    OutlinedButton(onClick = { openAppSettings(context) }) { Text("Allow all photos") }
+            if (ui.busy) {
+                Card { Text("Revoking access…", Modifier.padding(12.dp)) }
+            }
+            if (!ui.hasAccess) {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Photo access is off, so backup is stopped.")
+                        Button(onClick = { permissionLauncher.launch(Permissions.requestList()) }) { Text("Grant access") }
+                    }
+                }
+            } else if (ui.partialAccess) {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Only the photos you selected are backed up.")
+                        OutlinedButton(onClick = { openAppSettings(context) }) { Text("Allow all photos") }
+                    }
                 }
             }
         }
-
-        Card {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                StatRow("Images found", stats.total.toString())
-                StatRow("Compressed", stats.compressed.toString())
-                StatRow("Uploaded", stats.uploaded.toString())
-                StatRow("Pending", stats.pending.toString())
-                StatRow("Failed", stats.failed.toString())
-                StatRow("Skipped (screenshots, small, other)", stats.skipped.toString())
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                StatRow("Original size", formatBytes(stats.originalBytes))
-                StatRow("Compressed size", formatBytes(stats.compressedBytes))
-                StatRow("Saved", String.format(Locale.US, "%.1f%%", percentSaved))
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                StatRow(
-                    "Last backup",
-                    if (stats.lastUpload > 0) DateFormat.getDateTimeInstance().format(Date(stats.lastUpload)) else "never",
-                )
-            }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (ui.paused) {
-                Button(onClick = { vm.resume() }, enabled = !ui.busy) { Text("Resume") }
-            } else {
-                Button(onClick = { vm.pause() }, enabled = !ui.busy) { Text("Pause") }
-            }
-            OutlinedButton(onClick = { showRevoke = true }, enabled = !ui.busy) { Text("Revoke access") }
-        }
-
-        HorizontalDivider()
-        Text("Settings", style = MaterialTheme.typography.titleMedium)
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text("Upload on unmetered networks only (Wi-Fi)", Modifier.weight(1f))
-            Switch(checked = ui.unmeteredOnly, onCheckedChange = { vm.setUnmeteredOnly(it) })
-        }
-
-        Text("Quality metric used to choose the compression level")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            QualityMetric.entries.forEach { metric ->
-                FilterChip(
-                    selected = ui.metric == metric,
-                    onClick = { vm.setMetric(metric) },
-                    label = { Text(metric.label) },
-                )
-            }
-        }
-
-        var sliderValue by remember(ui.metric) { mutableFloatStateOf(ui.threshold) }
-        Text(
-            "Minimum similarity: " + String.format(Locale.US, "%.2f", sliderValue) +
-                " (higher = better quality, larger files)",
-        )
-        Slider(
-            value = sliderValue,
-            onValueChange = { sliderValue = it },
-            onValueChangeFinished = { vm.setThreshold(sliderValue) },
-            valueRange = ui.metric.minThreshold.toFloat()..ui.metric.maxThreshold.toFloat(),
-        )
     }
 
     if (showRevoke) {
@@ -253,10 +221,10 @@ fun StatusScreen(vm: MainViewModel, ui: UiState) {
             title = { Text("Revoke access?") },
             text = {
                 Text(
-                    "ImageVault will stop, forget this device's server token and clear its local database. " +
-                        "Do you also want to delete the photos already backed up in the cloud? " +
-                        "If you keep them, this app can no longer manage them afterwards. " +
-                        "Your original photos on this phone are never touched.",
+                    "Mustiraja will stop, forget this device's server token and clear its local data. " +
+                        "Also delete the photos already backed up in the cloud? " +
+                        "If you keep them, this app can no longer manage them. " +
+                        "Photos on this phone are never touched.",
                 )
             },
             confirmButton = {
@@ -277,27 +245,36 @@ fun StatusScreen(vm: MainViewModel, ui: UiState) {
 }
 
 @Composable
-private fun StatRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, Modifier.weight(1f))
-        Text(value, style = MaterialTheme.typography.titleSmall)
+private fun Slideshow(files: List<File>) {
+    val pager = rememberPagerState(pageCount = { files.size })
+    LaunchedEffect(files.size) {
+        while (true) {
+            delay(4_000)
+            if (files.size > 1) pager.animateScrollToPage((pager.currentPage + 1) % files.size)
+        }
+    }
+    HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
+        SlideImage(files[page])
     }
 }
 
-private fun openAppSettings(context: android.content.Context) {
+@Composable
+private fun SlideImage(file: File) {
+    val bitmap by produceState<ImageBitmap?>(null, file) {
+        value = withContext(Dispatchers.IO) { ImageStore.decodeSampled(file, 1600)?.asImageBitmap() }
+    }
+    bitmap?.let {
+        Image(
+            bitmap = it,
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+        )
+    }
+}
+
+private fun openAppSettings(context: Context) {
     val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     context.startActivity(intent)
-}
-
-fun formatBytes(bytes: Long): String {
-    if (bytes < 1024) return "$bytes B"
-    val units = arrayOf("KB", "MB", "GB", "TB")
-    var value = bytes.toDouble()
-    var unit = -1
-    while (value >= 1024 && unit < units.size - 1) {
-        value /= 1024
-        unit++
-    }
-    return String.format(Locale.US, "%.1f %s", value, units[unit])
 }
