@@ -1,0 +1,12 @@
+.env
+.dev.vars
+node_modules/
+.wrangler/
+worker/wrangler.deploy.toml
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+.idea/
+*.iml
+.DS_Store

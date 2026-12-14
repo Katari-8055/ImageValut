@@ -1,0 +1,17 @@
+name = "imagevault"
+main = "src/index.ts"
+compatibility_date = "2024-09-23"
+workers_dev = true
+
+# Non-secret tunables. B2 credentials are Worker secrets (set by scripts/deploy.sh).
+[vars]
+MAX_OBJECT_BYTES = "20971520"
+PRESIGN_TTL_SECONDS = "900"
+RATE_LIMIT_PER_MINUTE = "240"
+REGISTER_LIMIT_PER_HOUR = "10"
+
+# scripts/deploy.sh substitutes the real namespace id into worker/wrangler.deploy.toml
+# (a git-ignored copy of this file) and deploys with that copy.
+[[kv_namespaces]]
+binding = "KV"
+id = "REPLACED_BY_DEPLOY_SH"
